@@ -49,6 +49,10 @@ new_obj.to_string(12.3{"a":123})=12.3
 new_obj.to_string(12.3
 )=12.3
 new_obj.to_string(12.3 )=12.3
+new_obj.to_string([1.])=[ 1.0 ]
+new_obj.to_string([-2.e3])=[ -2000.0 ]
+new_obj.to_string([01.5])=[ 1.5 ]
+new_obj.to_string([-.5])=[ -0.5 ]
 new_obj.to_string({"FoO"  :   -12.3E512})={ "FoO": -12.3E512 }
 new_obj.to_string({"FoO"  :   -12.3e512})={ "FoO": -12.3e512 }
 new_obj.to_string({"FoO"  :   -12.3E51.2})=null

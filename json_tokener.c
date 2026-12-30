@@ -142,6 +142,7 @@ static json_bool json_tokener_validate_utf8(const char c, unsigned int *nBytes);
 #define JSON_TOKENER_UTF8_STATE_MASK (0x3ff << JSON_TOKENER_UTF8_STATE_SHIFT)
 
 static int json_tokener_parse_double(const char *buf, int len, double *retval);
+static int json_tokener_number_is_valid(const char *num);
 
 const char *json_tokener_error_desc(enum json_tokener_error jerr)
 {
@@ -1114,73 +1115,11 @@ struct json_object *json_tokener_parse_ex(struct json_tokener *tok, const char *
 				tok->st_pos = 0;
 				goto redo_char;
 			}
-			if (tok->flags & JSON_TOKENER_STRICT)
+			if ((tok->flags & JSON_TOKENER_STRICT) &&
+			    !json_tokener_number_is_valid(tok->pb->buf))
 			{
-				/* Check the accumulated text against the RFC 8259 grammar:
-				 *
-				 *   number = [ minus ] int [ frac ] [ exp ]
-				 *   int    = zero / ( digit1-9 *DIGIT )
-				 *   frac   = decimal-point 1*DIGIT
-				 *   exp    = e [ minus / plus ] 1*DIGIT
-				 *
-				 * so the integer part is mandatory and may not carry a
-				 * leading zero, and both the fraction and the exponent
-				 * need at least one digit of their own. That rejects
-				 * "01", ".5", "-.123", "1.", "2.e3" and "1e", while
-				 * "0", "-0", "0.5" and "2e3" stay valid.
-				 */
-				const char *num = tok->pb->buf;
-				if (*num == '-')
-					num++;
-				if (*num == '0')
-				{
-					num++;
-					if (*num >= '0' && *num <= '9')
-					{
-						tok->err = json_tokener_error_parse_number;
-						goto out;
-					}
-				}
-				else if (*num >= '1' && *num <= '9')
-				{
-					while (*num >= '0' && *num <= '9')
-						num++;
-				}
-				else
-				{
-					/* no integer part at all, e.g. ".5" or "-.123" */
-					tok->err = json_tokener_error_parse_number;
-					goto out;
-				}
-				if (*num == '.')
-				{
-					num++;
-					if (!(*num >= '0' && *num <= '9'))
-					{
-						tok->err = json_tokener_error_parse_number;
-						goto out;
-					}
-					while (*num >= '0' && *num <= '9')
-						num++;
-				}
-				if (*num == 'e' || *num == 'E')
-				{
-					num++;
-					if (*num == '+' || *num == '-')
-						num++;
-					if (!(*num >= '0' && *num <= '9'))
-					{
-						tok->err = json_tokener_error_parse_number;
-						goto out;
-					}
-					while (*num >= '0' && *num <= '9')
-						num++;
-				}
-				if (*num != '\0')
-				{
-					tok->err = json_tokener_error_parse_number;
-					goto out;
-				}
+				tok->err = json_tokener_error_parse_number;
+				goto out;
 			}
 			if (tok->is_double && !(tok->flags & JSON_TOKENER_STRICT))
 			{
@@ -1254,7 +1193,15 @@ struct json_object *json_tokener_parse_ex(struct json_tokener *tok, const char *
 				         json_tokener_parse_double(
 				             tok->pb->buf, printbuf_length(tok->pb), &numd) == 0)
 				{
-					current = json_object_new_double_s(numd, tok->pb->buf);
+					/* Keep the text for re-serialization only if it is
+					 * a valid JSON number: the forms accepted without
+					 * JSON_TOKENER_STRICT, such as "1." or "-.5", would
+					 * otherwise be written back out as invalid JSON. */
+					if (json_tokener_number_is_valid(tok->pb->buf))
+						current =
+						    json_object_new_double_s(numd, tok->pb->buf);
+					else
+						current = json_object_new_double(numd);
 					if (current == NULL)
 					{
 						tok->err = json_tokener_error_memory;
@@ -1741,6 +1688,59 @@ static int json_tokener_parse_double(const char *buf, int len, double *retval)
 	if (buf + len == end)
 		return 0; // It worked
 	return 1;
+}
+
+/* Check a number's text against the RFC 8259 grammar:
+ *
+ *   number = [ minus ] int [ frac ] [ exp ]
+ *   int    = zero / ( digit1-9 *DIGIT )
+ *   frac   = decimal-point 1*DIGIT
+ *   exp    = e [ minus / plus ] 1*DIGIT
+ *
+ * so the integer part is mandatory and may not carry a leading zero, and
+ * both the fraction and the exponent need at least one digit of their own.
+ * That rejects "01", ".5", "-.123", "1.", "2.e3" and "1e", while "0", "-0",
+ * "0.5" and "2e3" stay valid.
+ */
+static int json_tokener_number_is_valid(const char *num)
+{
+	if (*num == '-')
+		num++;
+	if (*num == '0')
+	{
+		num++;
+		if (*num >= '0' && *num <= '9')
+			return 0;
+	}
+	else if (*num >= '1' && *num <= '9')
+	{
+		while (*num >= '0' && *num <= '9')
+			num++;
+	}
+	else
+	{
+		/* no integer part at all, e.g. ".5" or "-.123" */
+		return 0;
+	}
+	if (*num == '.')
+	{
+		num++;
+		if (!(*num >= '0' && *num <= '9'))
+			return 0;
+		while (*num >= '0' && *num <= '9')
+			num++;
+	}
+	if (*num == 'e' || *num == 'E')
+	{
+		num++;
+		if (*num == '+' || *num == '-')
+			num++;
+		if (!(*num >= '0' && *num <= '9'))
+			return 0;
+		while (*num >= '0' && *num <= '9')
+			num++;
+	}
+	return *num == '\0';
 }
 
 #ifdef HAVE_USELOCALE

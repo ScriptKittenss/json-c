@@ -162,6 +162,13 @@ static void test_basic_parse(void)
 	single_basic_parse("12.3\n", 0);
 	single_basic_parse("12.3 ", 0);
 
+	/* Numbers that are only accepted without JSON_TOKENER_STRICT must
+	 * still be written back out as valid JSON */
+	single_basic_parse("[1.]", 0);
+	single_basic_parse("[-2.e3]", 0);
+	single_basic_parse("[01.5]", 0);
+	single_basic_parse("[-.5]", 0);
+
 	single_basic_parse("{\"FoO\"  :   -12.3E512}", 0);
 	single_basic_parse("{\"FoO\"  :   -12.3e512}", 0);
 	single_basic_parse("{\"FoO\"  :   -12.3E51.2}", 0);   /* non-sensical, returns null */
